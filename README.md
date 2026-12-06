@@ -1,5 +1,8 @@
 # TurfBook — Sports Slot Booking with Payments
 
+**Live Demo:** https://turfbook-oi99.onrender.com  
+**API Docs (Swagger):** https://turfbook-oi99.onrender.com/docs
+
 TurfBook is a full-stack sports turf and court slot booking web application built with **FastAPI**, **PostgreSQL**, **SQLAlchemy**, **Alembic**, **APScheduler**, and **Cashfree Payments (Sandbox/Test Mode)**.
 
 Its core engineering focus is **concurrency-safe slot booking**: even if multiple users click **Book** on the same slot at the exact same millisecond, PostgreSQL row-level locking (`SELECT ... FOR UPDATE`) and a partial unique index guarantee that at most one user wins the hold.
