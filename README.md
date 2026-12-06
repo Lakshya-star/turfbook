@@ -259,9 +259,14 @@ Import [`TurfBook.postman_collection.json`](TurfBook.postman_collection.json) in
 
 ## Screenshots
 
-*(Add screenshots of your running UI to `docs/screenshots/` and link them here before your final GitHub push:)*
-- Venue Browse & Filters
-- Slot Picker (with `+30%` Peak Badges)
-- Checkout Page with 10-Minute Hold Countdown Timer & Cashfree Sandbox Modal
-- Booking Confirmation & My Bookings
-- Admin Dashboard (Chart.js Revenue Graph & CSV Export)
+### Venue Browse & Filters
+![Venue Browse](docs/screenshots/venues.png)
+
+### Hourly Slot Picker (with +30% Peak Badges)
+![Slot Picker](docs/screenshots/slots.png)
+
+### Checkout with 10-Minute Hold Countdown Timer
+![Checkout Countdown](docs/screenshots/checkout.png)
+
+### Admin Dashboard (Chart.js Revenue Graph & CSV Export)
+![Admin Dashboard](docs/screenshots/admin.png)
