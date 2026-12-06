@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Checkout & Confirmation — TurfBook</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+  <script src="https://sdk.cashfree.com/js/v3/cashfree.js"></script>
+</head>
+<body>
+  <nav class="navbar" id="navbar"></nav>
+
+  <main class="container" style="max-width: 680px;">
+    <p><a href="/bookings.html">&larr; My Bookings</a></p>
+    <div id="alertBox"></div>
+
+    <div id="checkoutCard" class="card hidden">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <h1 style="margin:0;">Complete Your Booking</h1>
+        <span id="statusBadge" class="badge"></span>
+      </div>
+
+      <div id="bookingSummary" style="margin: 16px 0;"></div>
+
+      <div id="holdSection" class="hidden">
+        <div class="card" style="background:#fffbeb; border-color:#fde68a;">
+          <div class="muted">Hold expires in:</div>
+          <div id="countdownTimer" class="timer-box">--:--</div>
+          <div class="muted">Slot is locked exclusively for you until the timer ends.</div>
+        </div>
+
+        <div class="field" style="margin-bottom: 14px; max-width: 280px;">
+          <label for="phoneInput">Phone Number (required by Cashfree Sandbox)</label>
+          <input id="phoneInput" type="text" value="9999999999" pattern="\d{10}" maxlength="10" />
+        </div>
+
+        <div class="row">
+          <button id="payBtn" class="btn" type="button">Pay Now (Cashfree Sandbox)</button>
+          <button id="verifyBtn" class="btn btn-secondary hidden" type="button">Verify Payment Status</button>
+          <button id="cancelHoldBtn" class="btn btn-outline" type="button">Release Hold</button>
+        </div>
+      </div>
+
+      <div id="confirmedSection" class="hidden">
+        <div class="alert alert-success">
+          Your booking is confirmed! Show your booking code at the venue.
+        </div>
+        <p>Booking Code: <span id="confirmedCode" class="code-pill"></span></p>
+        <div class="row">
+          <a class="btn" href="/bookings.html">Go to My Bookings</a>
+          <a class="btn btn-outline" href="/index.html">Book Another Slot</a>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    const urlParams = new URLSearchParams(window.location.search);
+    const bookingCode = urlParams.get("booking_code");
+    const returnedOrderId = urlParams.get("order_id");
+    let timerHandle = null;
+    let lastOrderId = returnedOrderId || sessionStorage.getItem(`order_${bookingCode}`);
+
+    function startCountdown(expiresAtIso) {
+      if (timerHandle) clearInterval(timerHandle);
+      const timerEl = document.getElementById("countdownTimer");
+      const payBtn = document.getElementById("payBtn");
+      const targetMs = new Date(expiresAtIso).getTime();
+
+      function tick() {
+        const diff = Math.max(0, Math.floor((targetMs - Date.now()) / 1000));
+        const mins = String(Math.floor(diff / 60)).padStart(2, "0");
+        const secs = String(diff % 60).padStart(2, "0");
+        timerEl.textContent = `${mins}:${secs}`;
+        if (diff <= 0) {
+          clearInterval(timerHandle);
+          payBtn.disabled = true;
+          showAlert("alertBox", "Your 10-minute hold has expired. Please select another slot.", "error");
+        }
+      }
+
+      tick();
+      timerHandle = setInterval(tick, 1000);
+    }
+
+    async function verifyOrder(orderId) {
+      if (!orderId) return;
+      showAlert("alertBox", "Verifying payment with Cashfree...", "info");
+      try {
+        const res = await apiFetch("/payments/verify", {
+          method: "POST",
+          body: JSON.stringify({ order_id: orderId }),
+        });
+        if (res.booking_status === "paid") {
+          showAlert("alertBox", res.message, "success");
+          await loadBooking();
+        } else {
+          showAlert("alertBox", res.message, res.payment_status === "failed" ? "error" : "info");
+        }
+      } catch (err) {
+        showAlert("alertBox", err.message, "error");
+        await loadBooking();
+      }
+    }
+
+    async function loadBooking() {
+      if (!requireLoginRedirect()) return;
+      if (!bookingCode) {
+        showAlert("alertBox", "Missing booking_code in URL.", "error");
+        return;
+      }
+
+      try {
+        const b = await apiFetch(`/bookings/${encodeURIComponent(bookingCode)}`);
+        document.getElementById("checkoutCard").classList.remove("hidden");
+
+        const badge = document.getElementById("statusBadge");
+        badge.className = `badge badge-${b.status}`;
+        badge.textContent = b.status;
+
+        document.getElementById("bookingSummary").innerHTML = `
+          <p><strong>Venue:</strong> ${escapeHtml(b.venue_name)} (${escapeHtml(b.sport)} • ${escapeHtml(b.city)})</p>
+          <p><strong>Slot:</strong> ${formatDateTime(b.start_time)} – ${new Date(b.end_time).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</p>
+          <p><strong>Amount:</strong> ${formatINR(b.amount)}</p>
+          <p><strong>Booking Code:</strong> <code>${escapeHtml(b.booking_code)}</code></p>
+        `;
+
+        const holdSec = document.getElementById("holdSection");
+        const confSec = document.getElementById("confirmedSection");
+
+        if (b.status === "held") {
+          holdSec.classList.remove("hidden");
+          confSec.classList.add("hidden");
+          if (b.hold_expires_at) startCountdown(b.hold_expires_at);
+          if (lastOrderId) {
+            document.getElementById("verifyBtn").classList.remove("hidden");
+          }
+        } else if (b.status === "paid") {
+          if (timerHandle) clearInterval(timerHandle);
+          holdSec.classList.add("hidden");
+          confSec.classList.remove("hidden");
+          document.getElementById("confirmedCode").textContent = b.booking_code;
+        } else {
+          if (timerHandle) clearInterval(timerHandle);
+          holdSec.classList.add("hidden");
+          confSec.classList.add("hidden");
+          showAlert("alertBox", `This booking is ${b.status}.`, "error");
+        }
+      } catch (err) {
+        showAlert("alertBox", err.message, "error");
+      }
+    }
+
+    document.getElementById("payBtn").addEventListener("click", async () => {
+      const phone = document.getElementById("phoneInput").value.trim();
+      if (!/^\d{10}$/.test(phone)) {
+        showAlert("alertBox", "Enter a valid 10-digit phone number.", "error");
+        return;
+      }
+
+      const payBtn = document.getElementById("payBtn");
+      payBtn.disabled = true;
+      showAlert("alertBox", "Creating Cashfree sandbox order...", "info");
+
+      try {
+        const order = await apiFetch("/payments/create-order", {
+          method: "POST",
+          body: JSON.stringify({ booking_code: bookingCode, customer_phone: phone }),
+        });
+        lastOrderId = order.gateway_order_id;
+        sessionStorage.setItem(`order_${bookingCode}`, lastOrderId);
+        document.getElementById("verifyBtn").classList.remove("hidden");
+
+        if (typeof Cashfree !== "function") {
+          throw new Error("Cashfree JS SDK failed to load.");
+        }
+
+        const cashfree = Cashfree({ mode: "sandbox" });
+        const result = await cashfree.checkout({
+          paymentSessionId: order.payment_session_id,
+          redirectTarget: "_modal",
+        });
+
+        if (result.error) {
+          showAlert("alertBox", result.error.message || "Checkout closed before completion.", "error");
+        }
+        await verifyOrder(lastOrderId);
+      } catch (err) {
+        showAlert("alertBox", err.message, "error");
+      } finally {
+        payBtn.disabled = false;
+      }
+    });
+
+    document.getElementById("verifyBtn").addEventListener("click", () => verifyOrder(lastOrderId));
+
+    document.getElementById("cancelHoldBtn").addEventListener("click", async () => {
+      try {
+        await apiFetch(`/bookings/${encodeURIComponent(bookingCode)}/cancel`, {
+          method: "POST",
+          body: JSON.stringify({ reason: "Released by user at checkout" }),
+        });
+        window.location.href = "/index.html";
+      } catch (err) {
+        showAlert("alertBox", err.message, "error");
+      }
+    });
+
+    document.addEventListener("DOMContentLoaded", async () => {
+      await loadBooking();
+      if (returnedOrderId) {
+        await verifyOrder(returnedOrderId);
+      }
+    });
+  </script>
+</body>
+</html>

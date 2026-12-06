@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login / Register — TurfBook</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <nav class="navbar" id="navbar"></nav>
+
+  <main class="container" style="max-width: 480px;">
+    <div class="card">
+      <div class="tabs">
+        <button id="loginTabBtn" class="tab-btn active" type="button">Login</button>
+        <button id="registerTabBtn" class="tab-btn" type="button">Register</button>
+      </div>
+
+      <div id="alertBox"></div>
+
+      <form id="loginForm">
+        <div class="field" style="margin-bottom: 12px;">
+          <label for="loginEmail">Email</label>
+          <input id="loginEmail" type="email" required placeholder="rahul@example.com" />
+        </div>
+        <div class="field" style="margin-bottom: 16px;">
+          <label for="loginPassword">Password</label>
+          <input id="loginPassword" type="password" required minlength="1" maxlength="72" />
+        </div>
+        <button class="btn" style="width:100%;" type="submit">Login</button>
+      </form>
+
+      <form id="registerForm" class="hidden">
+        <div class="field" style="margin-bottom: 12px;">
+          <label for="regName">Full Name</label>
+          <input id="regName" type="text" required minlength="2" maxlength="100" placeholder="Rahul Sharma" />
+        </div>
+        <div class="field" style="margin-bottom: 12px;">
+          <label for="regEmail">Email</label>
+          <input id="regEmail" type="email" required placeholder="rahul@example.com" />
+        </div>
+        <div class="field" style="margin-bottom: 16px;">
+          <label for="regPassword">Password (8–72 chars)</label>
+          <input id="regPassword" type="password" required minlength="8" maxlength="72" />
+        </div>
+        <button class="btn" style="width:100%;" type="submit">Create Account</button>
+      </form>
+    </div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    const loginTabBtn = document.getElementById("loginTabBtn");
+    const registerTabBtn = document.getElementById("registerTabBtn");
+    const loginForm = document.getElementById("loginForm");
+    const registerForm = document.getElementById("registerForm");
+
+    function switchTab(mode) {
+      showAlert("alertBox", "");
+      if (mode === "login") {
+        loginTabBtn.classList.add("active");
+        registerTabBtn.classList.remove("active");
+        loginForm.classList.remove("hidden");
+        registerForm.classList.add("hidden");
+      } else {
+        registerTabBtn.classList.add("active");
+        loginTabBtn.classList.remove("active");
+        registerForm.classList.remove("hidden");
+        loginForm.classList.add("hidden");
+      }
+    }
+
+    loginTabBtn.addEventListener("click", () => switchTab("login"));
+    registerTabBtn.addEventListener("click", () => switchTab("register"));
+
+    function redirectAfterAuth(user) {
+      const next = new URLSearchParams(window.location.search).get("next");
+      if (next && next.startsWith("/")) {
+        window.location.href = next;
+        return;
+      }
+      window.location.href = user.role === "admin" ? "/admin.html" : "/index.html";
+    }
+
+    loginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      showAlert("alertBox", "");
+      try {
+        const res = await apiFetch("/auth/login", {
+          method: "POST",
+          body: JSON.stringify({
+            email: document.getElementById("loginEmail").value,
+            password: document.getElementById("loginPassword").value,
+          }),
+        });
+        saveAuth(res.access_token, res.user);
+        redirectAfterAuth(res.user);
+      } catch (err) {
+        showAlert("alertBox", err.message, "error");
+      }
+    });
+
+    registerForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      showAlert("alertBox", "");
+      const email = document.getElementById("regEmail").value;
+      const password = document.getElementById("regPassword").value;
+      try {
+        await apiFetch("/auth/register", {
+          method: "POST",
+          body: JSON.stringify({
+            name: document.getElementById("regName").value,
+            email,
+            password,
+          }),
+        });
+        const loginRes = await apiFetch("/auth/login", {
+          method: "POST",
+          body: JSON.stringify({ email, password }),
+        });
+        saveAuth(loginRes.access_token, loginRes.user);
+        redirectAfterAuth(loginRes.user);
+      } catch (err) {
+        showAlert("alertBox", err.message, "error");
+      }
+    });
+  </script>
+</body>
+</html>

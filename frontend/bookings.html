@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Bookings — TurfBook</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <nav class="navbar" id="navbar"></nav>
+
+  <main class="container">
+    <div class="card">
+      <h1 style="margin-top:0;">My Bookings</h1>
+      <p class="muted" style="margin-bottom:0;">
+        Refund policy: <strong>100%</strong> if cancelled &gt;24h before slot,
+        <strong>50%</strong> between 2–24h, <strong>0%</strong> under 2h.
+      </p>
+    </div>
+
+    <div id="alertBox"></div>
+    <div id="bookingsList"></div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    async function loadMyBookings() {
+      if (!requireLoginRedirect()) return;
+      const listEl = document.getElementById("bookingsList");
+
+      try {
+        const bookings = await apiFetch("/bookings/my");
+        if (!bookings.length) {
+          listEl.innerHTML = `<div class="card"><p class="muted">You haven't made any bookings yet. <a href="/index.html">Browse venues</a>.</p></div>`;
+          return;
+        }
+
+        const nowMs = Date.now();
+        listEl.innerHTML = bookings
+          .map((b) => {
+            const slotUpcoming = new Date(b.start_time).getTime() > nowMs;
+            let actions = "";
+
+            if (b.status === "held") {
+              actions = `
+                <a class="btn btn-sm" href="/checkout.html?booking_code=${encodeURIComponent(b.booking_code)}">Complete Payment</a>
+                <button class="btn btn-sm btn-outline cancel-btn" data-code="${escapeHtml(b.booking_code)}" data-status="held" type="button">Release Hold</button>
+              `;
+            } else if (b.status === "paid") {
+              actions = `
+                <a class="btn btn-sm btn-secondary" href="/checkout.html?booking_code=${encodeURIComponent(b.booking_code)}">View Confirmation</a>
+                ${
+                  slotUpcoming
+                    ? `<button class="btn btn-sm btn-danger cancel-btn" data-code="${escapeHtml(b.booking_code)}" data-status="paid" type="button">Cancel & Refund</button>`
+                    : ""
+                }
+              `;
+            }
+
+            return `
+              <div class="card">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px;">
+                  <div>
+                    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                      <h3 style="margin:0;">${escapeHtml(b.venue_name)}</h3>
+                      <span class="badge badge-${escapeHtml(b.status)}">${escapeHtml(b.status)}</span>
+                    </div>
+                    <p class="muted" style="margin:4px 0;">${escapeHtml(b.sport)} • ${escapeHtml(b.city)} • Code: <strong>${escapeHtml(b.booking_code)}</strong></p>
+                    <p style="margin:4px 0;">${formatDateTime(b.start_time)} – ${new Date(b.end_time).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</p>
+                    <p style="margin:4px 0;"><strong>Amount:</strong> ${formatINR(b.amount)}</p>
+                  </div>
+                  <div class="row">${actions}</div>
+                </div>
+              </div>
+            `;
+          })
+          .join("");
+
+        document.querySelectorAll(".cancel-btn").forEach((btn) => {
+          btn.addEventListener("click", () => handleCancel(btn.dataset.code, btn.dataset.status));
+        });
+      } catch (err) {
+        showAlert("alertBox", err.message, "error");
+      }
+    }
+
+    async function handleCancel(code, status) {
+      const msg =
+        status === "paid"
+          ? `Cancel booking ${code}? Refund follows the policy (>24h: 100%, 2-24h: 50%, <2h: 0%).`
+          : `Release held slot for ${code}?`;
+      if (!confirm(msg)) return;
+
+      try {
+        const res = await apiFetch(`/bookings/${encodeURIComponent(code)}/cancel`, {
+          method: "POST",
+          body: JSON.stringify({ reason: "Cancelled by user from My Bookings" }),
+        });
+        showAlert("alertBox", res.message, "success");
+        loadMyBookings();
+      } catch (err) {
+        showAlert("alertBox", err.message, "error");
+      }
+    }
+
+    document.addEventListener("DOMContentLoaded", loadMyBookings);
+  </script>
+</body>
+</html>

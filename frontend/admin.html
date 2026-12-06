@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Dashboard — TurfBook</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <nav class="navbar" id="navbar"></nav>
+
+  <main class="container">
+    <div id="alertBox"></div>
+
+    <div class="grid grid-4" id="kpiGrid">
+      <div class="card"><div class="muted">Paid Bookings</div><div class="kpi-value" id="kpiPaid">-</div></div>
+      <div class="card"><div class="muted">Total Revenue</div><div class="kpi-value" id="kpiRevenue">-</div></div>
+      <div class="card"><div class="muted">Cancellations</div><div class="kpi-value" id="kpiCancelled">-</div></div>
+      <div class="card"><div class="muted">Active Holds</div><div class="kpi-value" id="kpiHeld">-</div></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content: space-between; align-items: center;">
+        <h2 style="margin:0;">Revenue Per Day</h2>
+        <form id="csvForm" class="row">
+          <div class="field" style="min-width: 140px;">
+            <label for="csvStart">Export From</label>
+            <input id="csvStart" type="date" required />
+          </div>
+          <div class="field" style="min-width: 140px;">
+            <label for="csvEnd">Export To</label>
+            <input id="csvEnd" type="date" required />
+          </div>
+          <button class="btn btn-secondary" type="submit">Download CSV</button>
+        </form>
+      </div>
+      <div style="margin-top: 16px; max-height: 320px;">
+        <canvas id="revenueChart"></canvas>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top:0;">Bookings Per Venue</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Venue</th>
+            <th>Sport</th>
+            <th>City</th>
+            <th>Paid Bookings</th>
+            <th>Revenue</th>
+          </tr>
+        </thead>
+        <tbody id="venueStatsBody"></tbody>
+      </table>
+    </div>
+
+    <div class="grid grid-2">
+      <div class="card">
+        <h2 style="margin-top:0;">Create Venue</h2>
+        <form id="createVenueForm">
+          <div class="field" style="margin-bottom: 10px;">
+            <label for="vName">Name</label>
+            <input id="vName" type="text" required placeholder="GreenField Arena" />
+          </div>
+          <div class="row" style="margin-bottom: 10px;">
+            <div class="field">
+              <label for="vSport">Sport</label>
+              <input id="vSport" type="text" required placeholder="Football" />
+            </div>
+            <div class="field">
+              <label for="vCity">City</label>
+              <input id="vCity" type="text" required placeholder="Bengaluru" />
+            </div>
+          </div>
+          <div class="field" style="margin-bottom: 10px;">
+            <label for="vAddress">Address</label>
+            <input id="vAddress" type="text" required placeholder="42 Indiranagar 100ft Road" />
+          </div>
+          <div class="row" style="margin-bottom: 14px;">
+            <div class="field">
+              <label for="vPrice">Base Price (INR)</label>
+              <input id="vPrice" type="number" min="1" step="0.01" required value="1000" />
+            </div>
+            <div class="field">
+              <label for="vOpen">Open Time</label>
+              <input id="vOpen" type="time" required value="06:00" />
+            </div>
+            <div class="field">
+              <label for="vClose">Close Time</label>
+              <input id="vClose" type="time" required value="23:00" />
+            </div>
+          </div>
+          <button class="btn" type="submit">Create Venue</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2 style="margin-top:0;">Generate Hourly Slots</h2>
+        <form id="genSlotsForm">
+          <div class="field" style="margin-bottom: 10px;">
+            <label for="slotVenueSelect">Venue</label>
+            <select id="slotVenueSelect" required></select>
+          </div>
+          <div class="row" style="margin-bottom: 14px;">
+            <div class="field">
+              <label for="slotStartDate">Start Date</label>
+              <input id="slotStartDate" type="date" required />
+            </div>
+            <div class="field">
+              <label for="slotEndDate">End Date</label>
+              <input id="slotEndDate" type="date" required />
+            </div>
+          </div>
+          <button class="btn" type="submit">Generate Slots</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top:0;">Manage Venues</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Name</th>
+            <th>Sport / City</th>
+            <th>Base Price</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="manageVenuesBody"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    let chartInstance = null;
+
+    function checkAdminAccess() {
+      if (!requireLoginRedirect()) return false;
+      const user = getCurrentUser();
+      if (!user || user.role !== "admin") {
+        showAlert("alertBox", "Admin privileges required. Please login with an admin account.", "error");
+        return false;
+      }
+      return true;
+    }
+
+    async function loadDashboard() {
+      const data = await apiFetch("/admin/dashboard");
+      document.getElementById("kpiPaid").textContent = data.paid_bookings;
+      document.getElementById("kpiRevenue").textContent = formatINR(data.total_revenue);
+      document.getElementById("kpiCancelled").textContent = data.cancellation_count;
+      document.getElementById("kpiHeld").textContent = data.active_holds;
+
+      document.getElementById("venueStatsBody").innerHTML = data.bookings_per_venue
+        .map(
+          (v) => `
+          <tr>
+            <td>${escapeHtml(v.venue_name)}</td>
+            <td>${escapeHtml(v.sport)}</td>
+            <td>${escapeHtml(v.city)}</td>
+            <td>${v.bookings_count}</td>
+            <td>${formatINR(v.revenue)}</td>
+          </tr>`
+        )
+        .join("");
+
+      const labels = data.revenue_per_day.map((d) => d.date);
+      const values = data.revenue_per_day.map((d) => Number(d.revenue));
+      const ctx = document.getElementById("revenueChart").getContext("2d");
+
+      if (chartInstance) chartInstance.destroy();
+      chartInstance = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels: labels.length ? labels : ["No paid bookings yet"],
+          datasets: [
+            {
+              label: "Daily Revenue (INR)",
+              data: values.length ? values : [0],
+              borderColor: "#059669",
+              backgroundColor: "rgba(5, 150, 105, 0.12)",
+              fill: true,
+              tension: 0.25,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          scales: {
+            y: { beginAtZero: true },
+          },
+        },
+      });
+    }
+
+    async function loadAdminVenues() {
+      const venues = await apiFetch("/admin/venues");
+      const selectEl = document.getElementById("slotVenueSelect");
+      const activeVenues = venues.filter((v) => v.is_active);
+      selectEl.innerHTML = activeVenues.length
+        ? activeVenues.map((v) => `<option value="${v.id}">${escapeHtml(v.name)} (${escapeHtml(v.city)})</option>`).join("")
+        : `<option value="">No active venues</option>`;
+
+      document.getElementById("manageVenuesBody").innerHTML = venues
+        .map(
+          (v) => `
+          <tr>
+            <td>${v.id}</td>
+            <td>${escapeHtml(v.name)}</td>
+            <td>${escapeHtml(v.sport)} / ${escapeHtml(v.city)}</td>
+            <td>${formatINR(v.base_price)}</td>
+            <td><span class="badge ${v.is_active ? "badge-available" : "badge-cancelled"}">${v.is_active ? "active" : "inactive"}</span></td>
+            <td>
+              <button class="btn btn-sm btn-outline edit-price-btn" data-id="${v.id}" data-price="${v.base_price}" type="button">Edit Price</button>
+              ${
+                v.is_active
+                  ? `<button class="btn btn-sm btn-danger deactivate-btn" data-id="${v.id}" type="button">Deactivate</button>`
+                  : `<button class="btn btn-sm activate-btn" data-id="${v.id}" type="button">Activate</button>`
+              }
+            </td>
+          </tr>`
+        )
+        .join("");
+
+      document.querySelectorAll(".edit-price-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const nextPrice = prompt("Enter new base price (INR):", btn.dataset.price);
+          if (!nextPrice) return;
+          try {
+            await apiFetch(`/venues/${btn.dataset.id}`, {
+              method: "PATCH",
+              body: JSON.stringify({ base_price: Number(nextPrice) }),
+            });
+            showAlert("alertBox", "Venue price updated.", "success");
+            refreshAll();
+          } catch (err) {
+            showAlert("alertBox", err.message, "error");
+          }
+        });
+      });
+
+      document.querySelectorAll(".deactivate-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            await apiFetch(`/venues/${btn.dataset.id}/deactivate`, { method: "PATCH" });
+            showAlert("alertBox", "Venue deactivated.", "success");
+            refreshAll();
+          } catch (err) {
+            showAlert("alertBox", err.message, "error");
+          }
+        });
+      });
+
+      document.querySelectorAll(".activate-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            await apiFetch(`/venues/${btn.dataset.id}`, {
+              method: "PATCH",
+              body: JSON.stringify({ is_active: true }),
+            });
+            showAlert("alertBox", "Venue re-activated.", "success");
+            refreshAll();
+          } catch (err) {
+            showAlert("alertBox", err.message, "error");
+          }
+        });
+      });
+    }
+
+    async function refreshAll() {
+      await Promise.all([loadDashboard(), loadAdminVenues()]);
+    }
+
+    document.getElementById("createVenueForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await apiFetch("/venues", {
+          method: "POST",
+          body: JSON.stringify({
+            name: document.getElementById("vName").value,
+            sport: document.getElementById("vSport").value,
+            city: document.getElementById("vCity").value,
+            address: document.getElementById("vAddress").value,
+            base_price: Number(document.getElementById("vPrice").value),
+            open_time: document.getElementById("vOpen").value,
+            close_time: document.getElementById("vClose").value,
+          }),
+        });
+        e.target.reset();
+        showAlert("alertBox", "Venue created successfully.", "success");
+        refreshAll();
+      } catch (err) {
+        showAlert("alertBox", err.message, "error");
+      }
+    });
+
+    document.getElementById("genSlotsForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const venueId = document.getElementById("slotVenueSelect").value;
+      if (!venueId) return;
+      try {
+        const res = await apiFetch(`/venues/${venueId}/slots/generate`, {
+          method: "POST",
+          body: JSON.stringify({
+            start_date: document.getElementById("slotStartDate").value,
+            end_date: document.getElementById("slotEndDate").value,
+          }),
+        });
+        showAlert(
+          "alertBox",
+          `Generated ${res.created_count} new slots (skipped ${res.skipped_count} existing).`,
+          "success"
+        );
+      } catch (err) {
+        showAlert("alertBox", err.message, "error");
+      }
+    });
+
+    document.getElementById("csvForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const start = document.getElementById("csvStart").value;
+      const end = document.getElementById("csvEnd").value;
+      try {
+        const res = await fetch(`/admin/bookings/export?start_date=${start}&end_date=${end}`, {
+          headers: { Authorization: `Bearer ${getToken()}` },
+        });
+        if (!res.ok) throw new Error("Failed to export CSV");
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `turfbook_bookings_${start}_to_${end}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      } catch (err) {
+        showAlert("alertBox", err.message, "error");
+      }
+    });
+
+    document.addEventListener("DOMContentLoaded", async () => {
+      const today = new Date().toISOString().slice(0, 10);
+      const monthAgo = new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10);
+      document.getElementById("csvStart").value = monthAgo;
+      document.getElementById("csvEnd").value = today;
+      document.getElementById("slotStartDate").value = today;
+      document.getElementById("slotEndDate").value = today;
+
+      if (!checkAdminAccess()) return;
+      try {
+        await refreshAll();
+      } catch (err) {
+        showAlert("alertBox", err.message, "error");
+      }
+    });
+  </script>
+</body>
+</html>

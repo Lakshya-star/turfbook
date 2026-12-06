@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pick a Slot — TurfBook</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <nav class="navbar" id="navbar"></nav>
+
+  <main class="container">
+    <p><a href="/index.html">&larr; Back to Venues</a></p>
+
+    <div class="card" id="venueHeader">
+      <p class="muted">Loading venue details...</p>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content: space-between;">
+        <div class="field" style="max-width: 240px;">
+          <label for="datePicker">Select Date</label>
+          <input id="datePicker" type="date" />
+        </div>
+        <button class="btn btn-secondary" id="refreshBtn" type="button">Refresh Slots</button>
+      </div>
+    </div>
+
+    <div id="alertBox"></div>
+    <div id="slotsGrid" class="slot-grid"></div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const venueId = params.get("venue_id");
+    let currentVenue = null;
+
+    function getDefaultDate() {
+      const d = new Date();
+      return d.toISOString().slice(0, 10);
+    }
+
+    async function loadVenue() {
+      if (!venueId) {
+        showAlert("alertBox", "Missing venue_id in URL", "error");
+        return;
+      }
+      currentVenue = await apiFetch(`/venues/${venueId}`);
+      document.getElementById("venueHeader").innerHTML = `
+        <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; align-items:center;">
+          <div>
+            <h1 style="margin:0;">${escapeHtml(currentVenue.name)}</h1>
+            <p class="muted" style="margin:4px 0 0;">${escapeHtml(currentVenue.sport)} • ${escapeHtml(currentVenue.city)} • ${escapeHtml(currentVenue.address)}</p>
+          </div>
+          <div>
+            <strong>Base: ${formatINR(currentVenue.base_price)}/hr</strong>
+            <div class="muted">Peak (+30%): Weekdays 6–10 PM & Weekends</div>
+          </div>
+        </div>
+      `;
+    }
+
+    async function loadSlots() {
+      const selectedDate = document.getElementById("datePicker").value;
+      if (!venueId || !selectedDate) return;
+      showAlert("alertBox", "");
+
+      try {
+        const slots = await apiFetch(`/venues/${venueId}/slots?date=${selectedDate}&only_available=false`);
+        const grid = document.getElementById("slotsGrid");
+
+        if (!slots.length) {
+          grid.innerHTML = `<div class="card" style="grid-column: 1 / -1;"><p class="muted">No slots generated for ${escapeHtml(selectedDate)} yet. Ask admin to generate slots for this date.</p></div>`;
+          return;
+        }
+
+        const basePrice = currentVenue ? Number(currentVenue.base_price) : 0;
+        const nowMs = Date.now();
+
+        grid.innerHTML = slots
+          .map((s) => {
+            const isPast = new Date(s.start_time).getTime() <= nowMs;
+            const available = s.status === "available" && !isPast;
+            const isPeak = basePrice > 0 && Number(s.price) > basePrice;
+            const badgeClass = isPast && s.status === "available" ? "booked" : s.status;
+            const badgeLabel = isPast && s.status === "available" ? "past" : s.status;
+
+            return `
+              <div class="slot-card ${available ? "available" : "unavailable"}">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
+                  <strong>${formatSlotWindow(s.start_time, s.end_time)}</strong>
+                  <span class="badge badge-${escapeHtml(badgeClass)}">${escapeHtml(badgeLabel)}</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:6px;">
+                  <span>${formatINR(s.price)}</span>
+                  ${isPeak ? `<span class="badge badge-peak">Peak +30%</span>` : ""}
+                </div>
+                <button
+                  class="btn btn-sm hold-btn"
+                  data-slot-id="${s.id}"
+                  ${available ? "" : "disabled"}
+                  type="button"
+                >
+                  ${available ? "Hold & Book" : "Unavailable"}
+                </button>
+              </div>
+            `;
+          })
+          .join("");
+
+        document.querySelectorAll(".hold-btn").forEach((btn) => {
+          btn.addEventListener("click", () => handleHold(Number(btn.dataset.slotId)));
+        });
+      } catch (err) {
+        showAlert("alertBox", err.message, "error");
+      }
+    }
+
+    async function handleHold(slotId) {
+      if (!requireLoginRedirect()) return;
+      showAlert("alertBox", "");
+      try {
+        const booking = await apiFetch("/bookings/hold", {
+          method: "POST",
+          body: JSON.stringify({ slot_id: slotId }),
+        });
+        window.location.href = `/checkout.html?booking_code=${encodeURIComponent(booking.booking_code)}`;
+      } catch (err) {
+        showAlert("alertBox", err.message, "error");
+        loadSlots();
+      }
+    }
+
+    document.addEventListener("DOMContentLoaded", async () => {
+      document.getElementById("datePicker").value = getDefaultDate();
+      document.getElementById("datePicker").addEventListener("change", loadSlots);
+      document.getElementById("refreshBtn").addEventListener("click", loadSlots);
+      try {
+        await loadVenue();
+        await loadSlots();
+      } catch (err) {
+        showAlert("alertBox", err.message, "error");
+      }
+    });
+  </script>
+</body>
+</html>

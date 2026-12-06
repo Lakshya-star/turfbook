@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TurfBook — Book Sports Turfs & Courts</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <nav class="navbar" id="navbar"></nav>
+
+  <main class="container">
+    <div class="card">
+      <h1 style="margin-top: 0;">Find & Book a Turf or Court</h1>
+      <p class="muted">Filter by sport or city, pick an hourly slot, and lock it safely for 10 minutes while you pay.</p>
+
+      <form id="filterForm" class="row">
+        <div class="field">
+          <label for="sportInput">Sport</label>
+          <input id="sportInput" type="text" placeholder="e.g. Football, Cricket, Badminton" />
+        </div>
+        <div class="field">
+          <label for="cityInput">City</label>
+          <input id="cityInput" type="text" placeholder="e.g. Bengaluru, Mumbai" />
+        </div>
+        <button class="btn" type="submit">Search Venues</button>
+        <button class="btn btn-outline" id="resetBtn" type="button">Reset</button>
+      </form>
+    </div>
+
+    <div id="alertBox"></div>
+    <div id="venuesGrid" class="grid grid-3"></div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script>
+    async function loadVenues() {
+      const sport = document.getElementById("sportInput").value.trim();
+      const city = document.getElementById("cityInput").value.trim();
+      const params = new URLSearchParams();
+      if (sport) params.set("sport", sport);
+      if (city) params.set("city", city);
+
+      const query = params.toString() ? `?${params.toString()}` : "";
+      showAlert("alertBox", "");
+
+      try {
+        const venues = await apiFetch(`/venues${query}`);
+        const grid = document.getElementById("venuesGrid");
+
+        if (!venues.length) {
+          grid.innerHTML = `<div class="card"><p class="muted">No active venues match your filter.</p></div>`;
+          return;
+        }
+
+        grid.innerHTML = venues
+          .map(
+            (v) => `
+            <div class="card" style="margin-bottom: 0; display: flex; flex-direction: column; justify-content: space-between;">
+              <div>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                  <h3 style="margin:0;">${escapeHtml(v.name)}</h3>
+                  <span class="badge badge-available">${escapeHtml(v.sport)}</span>
+                </div>
+                <p class="muted" style="margin:6px 0;">${escapeHtml(v.city)} — ${escapeHtml(v.address)}</p>
+                <p style="margin:8px 0;"><strong>${formatINR(v.base_price)}</strong> / hour <span class="muted">(+30% peak)</span></p>
+                <p class="muted" style="margin:0;">Hours: ${escapeHtml(v.open_time.slice(0, 5))} – ${escapeHtml(v.close_time.slice(0, 5))}</p>
+              </div>
+              <div style="margin-top: 14px;">
+                <a class="btn" style="width:100%;" href="/slots.html?venue_id=${v.id}">Pick a Slot</a>
+              </div>
+            </div>`
+          )
+          .join("");
+      } catch (err) {
+        showAlert("alertBox", err.message, "error");
+      }
+    }
+
+    document.getElementById("filterForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      loadVenues();
+    });
+
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      document.getElementById("sportInput").value = "";
+      document.getElementById("cityInput").value = "";
+      loadVenues();
+    });
+
+    document.addEventListener("DOMContentLoaded", loadVenues);
+  </script>
+</body>
+</html>
